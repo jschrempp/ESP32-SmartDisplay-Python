@@ -101,7 +101,7 @@ TOUCH_RAW_GUARD_MIN = 200
 TOUCH_RAW_GUARD_MAX = 3900
 TOUCH_CAL_MIN = 250
 TOUCH_CAL_MAX = 3800
-TOUCH_SWAP_XY = False
+TOUCH_SWAP_XY = True
 
 FPS_WINDOW_MS = 500
 
@@ -239,6 +239,7 @@ class Demo:
         self._fps_ms = time.ticks_ms()
 
         self._balls = []
+        self._last_motion_ms = 0
         self._system_ms = 0
 
         self._font_missing = FONT is None
@@ -411,16 +412,48 @@ class Demo:
 
     def _enter_motion(self):
         self._balls = []
+        self._last_motion_ms = time.ticks_ms()
         palette = (st7789.RED, st7789.GREEN, st7789.CYAN,
                    st7789.MAGENTA, st7789.YELLOW, ORANGE)
+        self._ball_r = 6
+        self._ball_size = 2 * self._ball_r + 1
+        self._ball_sprites = {}
+        for color in palette:
+            self._ball_sprites[color] = self._make_ball_sprite(color)
+        speeds = (60.0, 90.0, 120.0, 150.0, 180.0, 210.0, 90.0, 150.0)
         for i in range(8):
-            angle = i * 45
+            angle = i * 0.9
+            speed = speeds[i]
+            vx = speed * math.cos(angle)
+            vy = speed * math.sin(angle)
+            if -5.0 < vx < 5.0:
+                vx = 5.0 if vx >= 0 else -5.0
+            if -5.0 < vy < 5.0:
+                vy = 5.0 if vy >= 0 else -5.0
             self._balls.append([
-                40 + i * 32, 60 + (i % 3) * 40,
-                int(3 * math.cos(angle * 0.01745)) or 2,
-                int(3 * math.sin(angle * 0.01745)) or -2,
+                40 + i * 32, 60 + (i % 3) * 40, vx, vy,
                 palette[i % len(palette)],
             ])
+
+    def _make_ball_sprite(self, color):
+        r = self._ball_r
+        size = self._ball_size
+        hi = (color >> 8) & 0xFF
+        lo = color & 0xFF
+        bhi = (BG >> 8) & 0xFF
+        blo = BG & 0xFF
+        rr = r * r
+        buf = bytearray(size * size * 2)
+        for dy in range(-r, r + 1):
+            dx = int(math.sqrt(rr - dy * dy))
+            row = (dy + r) * size
+            for x in range(size):
+                i = (row + x) * 2
+                if -dx <= x - r <= dx:
+                    buf[i], buf[i + 1] = hi, lo
+                else:
+                    buf[i], buf[i + 1] = bhi, blo
+        return buf
 
     def _enter_system(self):
         self._system_ms = 0
@@ -456,7 +489,7 @@ class Demo:
         if self.scene == 0:
             self._step_splash(now)
         elif self.scene == 3:
-            self._step_motion()
+            self._step_motion(now)
         elif self.scene == 4:
             if time.ticks_diff(now, self._system_ms) >= 500:
                 self._system_ms = now
@@ -467,22 +500,37 @@ class Demo:
         self.d.fill_rect(0, 158, W, 6, BG)
         self.d.fill_rect(0, 158, x, 6, ACCENT)
 
-    def _step_motion(self):
+    def _step_motion(self, now):
+        dt = time.ticks_diff(now, self._last_motion_ms) / 1000.0
+        self._last_motion_ms = now
+        if dt <= 0.0:
+            return
+        if dt > 0.1:
+            dt = 0.1
+
         d = self.d
-        r = 6
+        r = self._ball_r
+        size = self._ball_size
+        sprites = self._ball_sprites
         min_x, max_x = r + 4, W - r - 4
         min_y, max_y = HEADER_H + r + 4, H - r - 40
         for ball in self._balls:
             x, y, vx, vy, color = ball
-            d.fill_rect(x - r, y - r, 2 * r + 1, 2 * r + 1, BG)
-            x += vx
-            y += vy
+            ix = int(x + 0.5)
+            iy = int(y + 0.5)
+            d.fill_rect(ix - r, iy - r, size, size, BG)
+
+            x += vx * dt
+            y += vy * dt
             if x <= min_x or x >= max_x:
                 vx = -vx
             if y <= min_y or y >= max_y:
                 vy = -vy
             ball[0], ball[1], ball[2], ball[3] = x, y, vx, vy
-            self._fill_circle(x, y, r, color)
+
+            ix = int(x + 0.5)
+            iy = int(y + 0.5)
+            d.blit_buffer(sprites[color], ix - r, iy - r, size, size)
 
     # -- drawing helpers --------------------------------------------------
     def _fill_circle(self, x0, y0, r, color):
