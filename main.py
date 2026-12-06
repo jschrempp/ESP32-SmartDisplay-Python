@@ -104,6 +104,8 @@ TOUCH_CAL_MAX = 3800
 TOUCH_SWAP_XY = True
 
 FPS_WINDOW_MS = 500
+NEXT_DEBOUNCE_MS = 350
+NEXT_HIT_PAD = 6
 
 
 # ---------------------------------------------------------------------------
@@ -174,10 +176,14 @@ class Touch:
         if not self.is_pressed():
             return None
 
-        raw_x = self._read(0xD0)
-        raw_y = self._read(0x90)
-        if not (TOUCH_RAW_GUARD_MIN <= raw_x <= TOUCH_RAW_GUARD_MAX
-                and TOUCH_RAW_GUARD_MIN <= raw_y <= TOUCH_RAW_GUARD_MAX):
+        raw_x = raw_y = 0
+        for _ in range(3):
+            raw_x = self._read(0xD0)
+            raw_y = self._read(0x90)
+            if (TOUCH_RAW_GUARD_MIN <= raw_x <= TOUCH_RAW_GUARD_MAX
+                    and TOUCH_RAW_GUARD_MIN <= raw_y <= TOUCH_RAW_GUARD_MAX):
+                break
+        else:
             return None
 
         if TOUCH_SWAP_XY:
@@ -233,6 +239,8 @@ class Demo:
         self._pressed = False
         self._point = (0, 0)
         self._paint_hue = 0
+        self._last_next_ms = 0
+        self._next_armed = True
 
         self._frames = 0
         self._fps = 0.0
@@ -319,21 +327,33 @@ class Demo:
             self._draw_fps()
 
     # -- input ------------------------------------------------------------
+    def _in_next(self, x, y):
+        bx, by, bw, bh = NEXT_RECT
+        return (bx - NEXT_HIT_PAD <= x <= bx + bw + NEXT_HIT_PAD
+                and by - NEXT_HIT_PAD <= y <= by + bh + NEXT_HIT_PAD)
+
     def _poll_touch(self, now):
         point = self.touch.point()
         if point is None:
             self._pressed = False
+            self._next_armed = True
             return
 
+        x, y = point
+        if self._in_next(x, y):
+            if (self._next_armed
+                    and time.ticks_diff(now, self._last_next_ms)
+                    > NEXT_DEBOUNCE_MS):
+                self._last_next_ms = now
+                self._next_armed = False
+                self._next_scene()
+                self._pressed = True
+            return
+
+        self._next_armed = True
         if not self._pressed:
             self._pressed = True
             self._point = point
-            x, y = point
-            bx, by, bw, bh = NEXT_RECT
-            if bx <= x <= bx + bw and by <= y <= by + bh:
-                self._next_scene()
-                self._pressed = True
-                return
             self._scene_press(x, y)
         else:
             self._scene_drag(self._point, point)
