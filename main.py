@@ -609,9 +609,17 @@ class Demo:
 
             x += vx * dt
             y += vy * dt
-            if x <= min_x or x >= max_x:
+            if x <= min_x:
+                x = min_x
                 vx = -vx
-            if y <= min_y or y >= max_y:
+            elif x >= max_x:
+                x = max_x
+                vx = -vx
+            if y <= min_y:
+                y = min_y
+                vy = -vy
+            elif y >= max_y:
+                y = max_y
                 vy = -vy
             ball[0], ball[1], ball[2], ball[3] = x, y, vx, vy
 
