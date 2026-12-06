@@ -111,6 +111,7 @@ FPS_WINDOW_MS = 500
 NEXT_DEBOUNCE_MS = 350
 NEXT_HIT_PAD = 6
 WIFI_CONNECT_TIMEOUT_MS = 10000
+TOUCH_IDLE_MS = 1500
 
 
 # ---------------------------------------------------------------------------
@@ -242,6 +243,7 @@ class Demo:
         self._pressed = False
         self._point = (0, 0)
         self._paint_hue = 0
+        self._last_touch_ms = 0
         self._last_next_ms = 0
         self._next_armed = True
 
@@ -277,8 +279,12 @@ class Demo:
         self._update_leds()
         self._update_fps(now)
 
-        if (not self._pressed
-                and time.ticks_diff(now, self.scene_start)
+        if self._pressed:
+            return
+        if (self.scene == 2
+                and time.ticks_diff(now, self._last_touch_ms) < TOUCH_IDLE_MS):
+            return
+        if (time.ticks_diff(now, self.scene_start)
                 > SCENE_DURATION_MS[self.scene]):
             self._next_scene()
 
@@ -288,6 +294,7 @@ class Demo:
 
     def _enter_scene(self):
         self.scene_start = time.ticks_ms()
+        self._last_touch_ms = self.scene_start
         self._pressed = False
         self.d.fill(BG)
         if self.scene == 0:
@@ -349,6 +356,7 @@ class Demo:
             return
 
         x, y = point
+        self._last_touch_ms = now
         if self._in_next(x, y):
             if (self._next_armed
                     and time.ticks_diff(now, self._last_next_ms)
