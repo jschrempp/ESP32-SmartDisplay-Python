@@ -47,11 +47,15 @@ except ImportError:
     network = None
 
 try:
-    from wifi_credentials import WIFI_SSID, WIFI_PASS, WIFI_HOSTNAME
+    import wifi_credentials as _wifi
 except ImportError:
-    WIFI_SSID = ""
-    WIFI_PASS = ""
-    WIFI_HOSTNAME = "esp32-display"
+    _wifi = None
+
+WIFI_HOSTNAME = getattr(_wifi, "WIFI_HOSTNAME", "esp32-display")
+
+WIFI_NETWORKS = list(getattr(_wifi, "WIFI_NETWORKS", None) or [])
+if not WIFI_NETWORKS and getattr(_wifi, "WIFI_SSID", ""):
+    WIFI_NETWORKS = [(_wifi.WIFI_SSID, getattr(_wifi, "WIFI_PASS", ""))]
 
 try:
     import vga1_bold_16x32 as FONT
@@ -106,6 +110,7 @@ TOUCH_SWAP_XY = True
 FPS_WINDOW_MS = 500
 NEXT_DEBOUNCE_MS = 350
 NEXT_HIT_PAD = 6
+WIFI_CONNECT_TIMEOUT_MS = 10000
 
 
 # ---------------------------------------------------------------------------
@@ -227,8 +232,6 @@ class Demo:
                     self.wlan.config(dhcp_hostname=WIFI_HOSTNAME)
                 except (ValueError, OSError):
                     pass
-                if WIFI_SSID:
-                    self.wlan.connect(WIFI_SSID, WIFI_PASS)
             except Exception:
                 self.wlan = None
 
@@ -253,6 +256,9 @@ class Demo:
         self._system_drawn = []
 
         self._font_missing = FONT is None
+        self._net_index = 0
+        self._net_connecting = False
+        self._net_deadline = 0
 
     # -- lifecycle --------------------------------------------------------
     def run(self):
@@ -265,6 +271,7 @@ class Demo:
 
         self._poll_touch(now)
         self._step_scene(now)
+        self._step_wifi(now)
 
         self.hue = (self.hue + 2) % 360
         self._update_leds()
@@ -499,7 +506,45 @@ class Demo:
                 return "IP " + self.wlan.ifconfig()[0]
         except Exception:
             pass
+        if self._net_connecting or self._net_index < len(WIFI_NETWORKS):
+            return "WIFI {}".format(min(self._net_index + 1, len(WIFI_NETWORKS)))
         return "WIFI offline"
+
+    # -- Wi-Fi bring-up (non-blocking) ------------------------------------
+    def _step_wifi(self, now):
+        if self.wlan is None or self._net_index >= len(WIFI_NETWORKS):
+            return
+        if self.wlan.isconnected():
+            self._net_connecting = False
+            self._net_index = len(WIFI_NETWORKS)
+            return
+        if not self._net_connecting:
+            self._start_next_network(now)
+            return
+        if time.ticks_diff(now, self._net_deadline) >= 0:
+            try:
+                self.wlan.disconnect()
+            except Exception:
+                pass
+            self._net_connecting = False
+            self._net_index += 1
+
+    def _start_next_network(self, now):
+        while self._net_index < len(WIFI_NETWORKS):
+            entry = WIFI_NETWORKS[self._net_index]
+            ssid = entry[0]
+            password = entry[1] if len(entry) > 1 else ""
+            if not ssid:
+                self._net_index += 1
+                continue
+            try:
+                self.wlan.connect(ssid, password)
+            except Exception:
+                self._net_index += 1
+                continue
+            self._net_connecting = True
+            self._net_deadline = time.ticks_add(now, WIFI_CONNECT_TIMEOUT_MS)
+            return
 
     def _draw_system_line(self, index, line):
         y = HEADER_H + 2 + index * 34

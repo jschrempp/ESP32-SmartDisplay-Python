@@ -33,8 +33,10 @@ runs on SPI(1) at 2 MHz.
    MicroPico extension in VS Code).
 2. Copy `main.py`, `st7789.py`, and `vga1_bold_16x32.py` to the device.
 3. Optional Wi-Fi: copy `wifi_credentials.py.example` to
-   `wifi_credentials.py` and fill in `WIFI_SSID` / `WIFI_PASS` /
-   `WIFI_HOSTNAME`. Without it the demo still runs (SYSTEM shows Wi-Fi offline).
+   `wifi_credentials.py` and fill in `WIFI_HOSTNAME` and the `WIFI_NETWORKS`
+   list (up to three `(ssid, password)` entries). At boot the demo tries each
+   in order and keeps the first that connects; empty SSIDs are skipped. Without
+   it the demo still runs (SYSTEM shows Wi-Fi offline).
 4. Reset the board; `main.py` starts the demo automatically.
 
 ## Tuning
