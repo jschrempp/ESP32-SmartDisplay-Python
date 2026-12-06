@@ -249,6 +249,8 @@ class Demo:
         self._balls = []
         self._last_motion_ms = 0
         self._system_ms = 0
+        self._system_pending = []
+        self._system_drawn = []
 
         self._font_missing = FONT is None
 
@@ -476,8 +478,10 @@ class Demo:
         return buf
 
     def _enter_system(self):
-        self._system_ms = 0
-        self._draw_system()
+        self._system_ms = time.ticks_ms()
+        lines = self._system_lines()
+        self._system_drawn = list(lines)
+        self._system_pending = list(enumerate(lines))
 
     def _system_lines(self):
         try:
@@ -497,12 +501,24 @@ class Demo:
             pass
         return "WIFI offline"
 
-    def _draw_system(self):
-        lines = self._system_lines()
-        y = HEADER_H + 2
-        for line in lines:
-            self._text(line, 6, y, st7789.WHITE, BG)
-            y += 34
+    def _draw_system_line(self, index, line):
+        y = HEADER_H + 2 + index * 34
+        self.d.fill_rect(6, y, W - 12, 32, BG)
+        self._text(line, 6, y, st7789.WHITE, BG)
+
+    def _step_system(self, now):
+        if self._system_pending:
+            index, line = self._system_pending.pop(0)
+            self._draw_system_line(index, line)
+            return
+
+        if time.ticks_diff(now, self._system_ms) >= 500:
+            self._system_ms = now
+            lines = self._system_lines()
+            for index in range(len(lines)):
+                if lines[index] != self._system_drawn[index]:
+                    self._system_drawn[index] = lines[index]
+                    self._system_pending.append((index, lines[index]))
 
     # -- per-frame scene update ------------------------------------------
     def _step_scene(self, now):
@@ -511,9 +527,7 @@ class Demo:
         elif self.scene == 3:
             self._step_motion(now)
         elif self.scene == 4:
-            if time.ticks_diff(now, self._system_ms) >= 500:
-                self._system_ms = now
-                self._draw_system()
+            self._step_system(now)
 
     def _step_splash(self, now):
         x = (time.ticks_diff(now, self.scene_start) // 4) % W
